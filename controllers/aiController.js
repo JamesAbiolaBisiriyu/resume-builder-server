@@ -16,8 +16,15 @@ export const enhanceProfessionalSummary = async (req, res) => {
     if (!userContent) {
       return res.status(400).json({ message: "Missing Required Field: userContent" });
     }
+
+    console.log("AI request [enhance-pro-sum]:", {
+      baseURL: process.env.GROQ_BASE_URL,
+      model: process.env.GROQ_MODEL,
+      userContentLength: userContent.length,
+    });
+
     const response = await ai.chat.completions.create({
-      model: process.env.OPENAI_MODEL,
+      model: process.env.GROQ_MODEL,
       messages: [
         {
           role: "system",
@@ -42,6 +49,9 @@ Requirements:
     const enhancedContent = response.choices[0].message.content;
     return res.status(200).json({ enhancedContent });
   } catch (error) {
+    console.error("AI call failed [enhance-pro-sum] - status:", error.status);
+    console.error("AI call failed [enhance-pro-sum] - error body:", JSON.stringify(error.error ?? error.response?.data ?? {}, null, 2));
+    console.error("AI call failed [enhance-pro-sum] - full error:", error);
     return res.status(400).json({ message: error.message });
   }
 };
@@ -56,12 +66,19 @@ export const enhanceJobDescription = async (req, res) => {
     if (!userContent) {
       return res.status(400).json({ message: "Missing Required Field: userContent" });
     }
+
+    console.log("AI request [enhance-job-desc]:", {
+      baseURL: process.env.GROQ_BASE_URL,
+      model: process.env.GROQ_MODEL,
+      userContentLength: userContent.length,
+    });
+
     const response = await ai.chat.completions.create({
-      model: process.env.OPENAI_MODEL,
+      model: process.env.GROQ_MODEL,
       messages: [
         {
           role: "system",
-          content: "You are an expert in resume writing. Your task is to enhance the job description section of a resume. The job description should be in 1-2 sentences highlighting key responsibilities and achievements. Use action verbs and quantifiable results where possible. Make it ATS-friendly, and only return text, no options or anything else.",
+          content: "You are a professional resume writer. Rewrite the given job description as a set of clear, illustrative bullet points that highlight key responsibilities and quantifiable achievements. Use strong action verbs, keep it ATS-friendly, and return only the bullet points with no additional commentary, options, or formatting.",
         },
         { role: "user", content: userContent },
       ],
@@ -69,6 +86,9 @@ export const enhanceJobDescription = async (req, res) => {
     const enhancedContent = response.choices[0].message.content;
     return res.status(200).json({ enhancedContent });
   } catch (error) {
+    console.error("AI call failed [enhance-job-desc] - status:", error.status);
+    console.error("AI call failed [enhance-job-desc] - error body:", JSON.stringify(error.error ?? error.response?.data ?? {}, null, 2));
+    console.error("AI call failed [enhance-job-desc] - full error:", error);
     return res.status(400).json({ message: error.message });
   }
 };
@@ -95,10 +115,16 @@ export const uploadResume = async (req, res) => {
       return res.status(400).json({ message: "Resume text is required" });
     }
 
-    console.log("Calling OpenAI...");
+    console.log("Calling Groq...");
+    console.log("AI request [upload-resume]:", {
+      baseURL: process.env.GROQ_BASE_URL,
+      model: process.env.GROQ_MODEL,
+      resumeTextLength: resumeText.length,
+      approxPayloadBytes: Buffer.byteLength(resumeText, "utf8"),
+    });
 
     const response = await ai.chat.completions.create({
-      model: process.env.OPENAI_MODEL,
+      model: process.env.GROQ_MODEL,
       messages: [
         {
           role: "system",
@@ -155,11 +181,10 @@ Resume text:
 ${resumeText}`,
         },
       ],
-      // response_format: { type: "json_object" },
-      //  response_format: { type: "json_object" },  
+      response_format: { type: "json_object" },
     });
 
-    console.log("OpenAI response received");
+    console.log("Groq response received");
 
     const extractedData = response.choices[0].message.content;
     console.log("Raw AI output:", extractedData.slice(0, 300));
@@ -183,7 +208,9 @@ ${resumeText}`,
 
     return res.status(200).json({ resumeId: newResume._id });
   } catch (error) {
-    console.error("uploadResume error:", error);
+    console.error("uploadResume error - status:", error.status);
+    console.error("uploadResume error - error body:", JSON.stringify(error.error ?? error.response?.data ?? {}, null, 2));
+    console.error("uploadResume error - full error:", error);
     return res.status(400).json({ message: error.message || "Unknown error" });
   }
 };
