@@ -1,40 +1,31 @@
-// File Purpose: Email sending config — sends verification emails via the Resend API.
-//
-// FIX (replaces SMTP/Nodemailer entirely):
-// Render's free tier blocks ALL outbound SMTP traffic (ports 25, 465, 587)
-// at the network level — confirmed by ETIMEDOUT/ENETUNREACH on every port
-// tried, despite correct credentials and IPv4 DNS resolution. This is a
-// known Render free-tier restriction to prevent spam abuse.
-//
-// Resend sends email via a plain HTTPS POST to api.resend.com (port 443),
-// which is never blocked. This completely sidesteps the SMTP issue.
-//
-// SETUP REQUIRED:
-//   1. npm install resend
-//   2. Sign up at https://resend.com (free tier: 100 emails/day, 3000/month)
-//   3. Get an API key from the Resend dashboard -> API Keys
-//   4. Set RESEND_API_KEY in your environment (.env locally, Render env vars in prod)
-//   5. (Optional but recommended) Verify your own domain in Resend -> Domains,
-//      then set MAIL_FROM to an address on that domain, e.g.
-//      "Resume Builder <noreply@yourdomain.com>"
-//      Until you verify a domain, Resend only allows sending FROM
-//      "onboarding@resend.dev" and only TO the email address you signed up
-//      with — fine for initial testing, but you'll want your own domain for
-//      real users.
+// File Purpose: Email sending config — sends verification emails via the Brevo API.
+// Render's free tier blocks outbound SMTP, so we use Brevo's HTTPS API (port 443).
+// Requires BREVO_API_KEY and MAIL_FROM (a sender verified in Brevo).
 
-import { Resend } from "resend";
+const BREVO_API_KEY = process.env.BREVO_API_KEY;
+const MAIL_FROM = process.env.MAIL_FROM;
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+// Accepts either "Name <email@x.com>" or "email@x.com"
+const parseFrom = (value = "") => {
+  const match = value.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
+  if (match) return { name: match[1] || "Resume Builder", email: match[2] };
+  return { name: "Resume Builder", email: value.trim() };
+};
 
-const FROM_ADDRESS = process.env.MAIL_FROM || "Resume Builder <onboarding@resend.dev>";
+const sender = parseFrom(MAIL_FROM);
 
-// Lightweight startup check — mirrors the old transporter.verify() behaviour
-// so missing config shows up in logs immediately at boot.
-if (!process.env.RESEND_API_KEY) {
-  console.error("❌ Mailer config error: RESEND_API_KEY is not set");
+if (!BREVO_API_KEY || !sender.email) {
+  console.error("❌ Mailer config error: BREVO_API_KEY and MAIL_FROM must both be set");
 } else {
-  console.log("✅ Mailer is ready to send messages (Resend)");
+  console.log("✅ Mailer is ready to send messages (Brevo)");
 }
+
+const escapeHtml = (str = "") =>
+  String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 
 /**
  * Send account verification email
@@ -45,6 +36,7 @@ if (!process.env.RESEND_API_KEY) {
 export const sendVerificationEmail = async (toEmail, name, token) => {
   const clientUrl = (process.env.CLIENT_URL || "http://localhost:5173").replace(/\/$/, "");
   const verifyUrl = `${clientUrl}/verify-email?token=${token}`;
+  const safeName = escapeHtml(name);
 
   const html = `
     <!DOCTYPE html>
@@ -55,7 +47,7 @@ export const sendVerificationEmail = async (toEmail, name, token) => {
             <h1 style="color: white; margin: 0; font-size: 24px;">Resume Builder</h1>
           </div>
           <div style="padding: 40px 36px;">
-            <h2 style="color: #111827; margin-top: 0;">Hello, ${name}! 👋</h2>
+            <h2 style="color: #111827; margin-top: 0;">Hello, ${safeName}! 👋</h2>
             <p style="color: #6b7280; line-height: 1.6;">
               Thanks for signing up. Please verify your email address to activate your account and start building professional resumes.
             </p>
@@ -79,17 +71,27 @@ export const sendVerificationEmail = async (toEmail, name, token) => {
     </html>
   `;
 
-  const { data, error } = await resend.emails.send({
-    from: FROM_ADDRESS,
-    to: toEmail,
-    subject: "Verify your Resume Builder account",
-    html,
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "api-key": BREVO_API_KEY,
+      "Content-Type": "application/json",
+      accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender,
+      to: [{ email: toEmail, name }],
+      subject: "Verify your Resume Builder account",
+      htmlContent: html,
+    }),
+    signal: AbortSignal.timeout(15000),
   });
 
-  if (error) {
+  const data = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
     // Surface a clear error so registerUser's catch can roll back the user
-    // and the frontend shows "Failed to send verification email".
-    throw new Error(error.message || "Resend failed to send email");
+    throw new Error(data.message || `Brevo failed to send email (${res.status})`);
   }
 
   return data;

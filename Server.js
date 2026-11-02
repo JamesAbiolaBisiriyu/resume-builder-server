@@ -1,8 +1,7 @@
 import dotenv from "dotenv";
 dotenv.config();
-console.log("MAIL_USER:", process.env.MAIL_USER ? "Set" : "MISSING");
-console.log("MAIL_PASS:", process.env.MAIL_PASS ? "Set" : "MISSING");
-console.log("CLIENT_URL:", process.env.CLIENT_URL);
+
+// console.log("CLIENT_URL:", process.env.CLIENT_URL);
 
 import express from "express";
 import cors from "cors";
